@@ -136,6 +136,7 @@ private:
     void restoreGeometry();
     void savePageState(const QString& pageName);
     void restorePageState(const DockPageView* page);
+    void redockWindowToolBars(const DockPageView* page, const QByteArray& pageState);
 
     void reloadCurrentPage();
     bool restoreLayout(const QByteArray& layout, bool restoreRelativeToMainWindow = false);

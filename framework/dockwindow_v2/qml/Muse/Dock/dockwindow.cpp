@@ -406,6 +406,15 @@ void DockWindow::addDock(DockBase* dock, Location location, const DockBase* rela
 {
     TRACEFUNC;
 
+    IF_ASSERT_FAILED(dock) {
+        return;
+    }
+
+    if (!dock->dockWidget()) {
+        LOGE() << "Dock has no dock widget, not adding it: " << dock->objectName();
+        return;
+    }
+
     registerDock(dock);
 
     auto* dockWidgetView = qobject_cast<KDDockWidgets::QtQuick::DockWidget*>(
@@ -445,6 +454,10 @@ void DockWindow::registerDock(DockBase* dock)
 
     auto* registry = KDDockWidgets::DockRegistry::self(iocContext()->id);
     auto* dockWidget = dock->dockWidget();
+    if (!dockWidget) {
+        LOGE() << "Dock has no dock widget, not registering it: " << dock->objectName();
+        return;
+    }
 
     if (!registry->containsDockWidget(dockWidget->uniqueName())) {
         registry->registerDockWidget(dockWidget);
@@ -569,7 +582,7 @@ void DockWindow::restorePageState(const DockPageView* page)
     if (!layoutIsEmpty) {
         for (DockBase* dock : page->allDocks()) {
             const KDDockWidgets::Core::DockWidget* dockWidget = dock->dockWidget();
-            if (!pageStateValNt.val.contains(dockWidget->uniqueName().toLocal8Bit())) {
+            if (dockWidget && !pageStateValNt.val.contains(dockWidget->uniqueName().toLocal8Bit())) {
                 unknownDocks.insert(dock);
             }
         }
@@ -585,6 +598,8 @@ void DockWindow::restorePageState(const DockPageView* page)
         for (DockBase* dock : unknownDocks) {
             handleUnknownDock(page, dock);
         }
+
+        redockWindowToolBars(page, pageStateValNt.val);
     }
 
     if (!pageStateValNt.notification.isConnected()) {
@@ -594,6 +609,38 @@ void DockWindow::restorePageState(const DockPageView* page)
                 reloadCurrentPage();
             }
         });
+    }
+}
+
+//! NOTE: The window-level toolbars are not docks of the page, but the page's saved state
+//! includes them. A toolbar the saved state does not know about (e.g. added after the state was
+//! saved), or one that was saved inside a floating window although it is not floatable, is left
+//! outside the main window by restoring. KDDockWidgets then destroys it together with that floating
+//! window. Put such toolbars back in the top row, after the toolbar before them.
+void DockWindow::redockWindowToolBars(const DockPageView* page, const QByteArray& pageState)
+{
+    const QList<DockToolBarView*> allToolBars = topLevelToolBars(page);
+
+    for (DockToolBarView* toolBar : m_toolBars.list()) {
+        KDDockWidgets::Core::DockWidget* dockWidget = toolBar->dockWidget();
+        if (!dockWidget) {
+            continue;
+        }
+
+        const bool isUnknown = !pageState.contains(dockWidget->uniqueName().toLocal8Bit());
+        const bool isStrandedInFloatingWindow = !toolBar->floatable()
+                                                && (dockWidget->isFloating() || dockWidget->floatingWindow());
+
+        if (!isUnknown && !isStrandedInFloatingWindow) {
+            continue;
+        }
+
+        LOGW() << "Putting the toolbar " << toolBar->objectName() << " back in the main window of " << page->objectName()
+               << (isUnknown ? " (unknown to the saved state)" : " (saved as floating)");
+
+        const qsizetype index = allToolBars.indexOf(toolBar);
+        DockToolBarView* prevToolBar = index > 0 ? allToolBars.at(index - 1) : nullptr;
+        addDock(toolBar, prevToolBar ? Location::Right : Location::Top, prevToolBar);
     }
 }
 

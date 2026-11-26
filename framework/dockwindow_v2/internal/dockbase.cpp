@@ -652,6 +652,14 @@ void DockBase::componentComplete()
     auto* dockWidgetView = new KDDockWidgets::QtQuick::DockWidget(iocContext()->id, name);
     dockWidgetView->setObjectName(name);
     m_dockWidget = dockWidgetView->dockWidget();
+
+    //! NOTE: KDDockWidgets may delete the dock widget (e.g. when the layout is cleared);
+    //! forget it then, so that nothing uses a dangling pointer
+    connect(m_dockWidget, &QObject::destroyed, this, [this, name]() {
+        LOGW() << "Dock widget destroyed: " << name;
+        m_dockWidget = nullptr;
+    });
+
     dockWidgetView->setGuestItem(content);
     m_dockWidget->setTitle(m_title);
 
